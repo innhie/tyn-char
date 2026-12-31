@@ -1,4 +1,3 @@
-
 require('dotenv').config();
 
 const {
@@ -10,11 +9,15 @@ const {
     ButtonBuilder,
     ButtonStyle,
     StringSelectMenuBuilder,
-    PermissionFlagsBits
+    SlashCommandBuilder,
+    PermissionFlagsBits,
+    MessageFlags,
+    REST,
+    Routes
 } = require('discord.js');
 
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
 // =====================================
 // CẤU HÌNH TYN
@@ -32,18 +35,15 @@ const CATEGORIES = [
     'Khác'
 ];
 
-const MENU_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-12-30-417e5c64-2eb9-4b0a-bfc4-93ec6dec782c.gif';
+const MENU_IMAGE_URL =
+    'https://cdn.phototourl.com/anon/2026-12-30-417e5c64-2eb9-4b0a-bfc4-93ec6dec782c.gif';
 
-const DATA_DIR = '/tmp/tyn-data';
-const DATA_FILE = path.join(DATA_DIR, 'characters.json');
-const SOURCE_FILE = path.join(__dirname, 'data', 'characters.json');
-
-const COLOR = '#FF7FA7';
+const COLOR = 0xFF7FA7;
 const PAGE_SIZE = 25;
 
-// =====================================
-// KHỞI TẠO BOT
-// =====================================
+const DATA_DIR = process.env.DATA_DIR || '/tmp/tyn-data';
+const DATA_FILE = path.join(DATA_DIR, 'characters.json');
+const SOURCE_FILE = path.join(__dirname, 'data', 'characters.json');
 
 const client = new Client({
     intents: [GatewayIntentBits.Guilds]
@@ -53,27 +53,27 @@ const client = new Client({
 // DATABASE
 // =====================================
 
-// =====================================
-// DATABASE
-// =====================================
+function ensureDatabase() {
+    if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
 
-if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
-if (!fs.existsSync(DATA_FILE)) {
-    if (fs.existsSync(SOURCE_FILE)) {
-        fs.copyFileSync(SOURCE_FILE, DATA_FILE);
-    } else {
-        fs.writeFileSync(
-            DATA_FILE,
-            JSON.stringify({ characters: [] }, null, 2),
-            'utf8'
-        );
+    if (!fs.existsSync(DATA_FILE)) {
+        if (fs.existsSync(SOURCE_FILE)) {
+            fs.copyFileSync(SOURCE_FILE, DATA_FILE);
+        } else {
+            fs.writeFileSync(
+                DATA_FILE,
+                JSON.stringify({ characters: [] }, null, 2),
+                'utf8'
+            );
+        }
     }
 }
 
 function readCharacters() {
+    ensureDatabase();
+
     try {
         const data = JSON.parse(
             fs.readFileSync(DATA_FILE, 'utf8')
@@ -89,11 +89,38 @@ function readCharacters() {
 }
 
 function saveCharacters(characters) {
+    ensureDatabase();
+
+    const temporaryFile = `${DATA_FILE}.tmp`;
+
     fs.writeFileSync(
-        DATA_FILE,
+        temporaryFile,
         JSON.stringify({ characters }, null, 2),
         'utf8'
     );
+
+    fs.renameSync(temporaryFile, DATA_FILE);
+}
+
+function makeCharacterId() {
+    return `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function isAdmin(interaction) {
+    return Boolean(
+        interaction.memberPermissions?.has(
+            PermissionFlagsBits.Administrator
+        )
+    );
+}
+
+function isValidHttpUrl(value) {
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' || url.protocol === 'http:';
+    } catch {
+        return false;
+    }
 }
 
 // =====================================
@@ -108,14 +135,11 @@ function createMainEmbed() {
         )
         .setDescription(
             '🍽️ Bếp TYN đã lên đèn!\n\n' +
-
             'Thực đơn hôm nay toàn mỹ nam cực phẩm.\n' +
             'Mời nàng chọn một anh để mukbang nhan sắc, ' +
             'ăn không hết cũng không được trả hàng! 🤣\n\n' +
-
             '💗 Chọn một anh, ăn cả đời hay ăn một bữa?\n' +
             '🥢 Chồng đang xếp hàng, nàng mau chọn kẻo hết suất!\n\n' +
-
             '୨୧ MỜI NÀNG CHỌN DANH MỤC YÊU THÍCH\n' +
             '🌸 Chín thực đơn đang chờ nàng khám phá!'
         )
@@ -123,10 +147,7 @@ function createMainEmbed() {
             text: 'TYN Character Menu • Chúc nàng chọn được chân ái!'
         });
 
-    if (
-        MENU_IMAGE_URL.startsWith('https://') &&
-        !MENU_IMAGE_URL.includes('PASTE_DIRECT_IMAGE_URL_HERE')
-    ) {
+    if (isValidHttpUrl(MENU_IMAGE_URL)) {
         embed.setImage(MENU_IMAGE_URL);
     }
 
@@ -147,7 +168,7 @@ function createCategoryMenu() {
             CATEGORIES.map(category => ({
                 label: category,
                 value: category,
-                description: `Khám phá nhân vật ${category}`,
+                description: `Khám phá nhân vật ${category}`.slice(0, 100),
                 emoji: '🌸'
             }))
         );
@@ -172,7 +193,7 @@ function createCategoryEmbed(category, characters, page) {
             characters.length === 0
                 ? '🌸 Danh mục này hiện chưa có nhân vật. Hãy quay lại sau nhé!'
                 : `💗 Danh mục **${category}** hiện có **${characters.length}** nhân vật.\n\n` +
-                  `🥢 Mời nàng chọn một anh trong danh sách bên dưới!\n\n` +
+                  '🥢 Mời nàng chọn một anh trong danh sách bên dưới!\n\n' +
                   `📖 Trang ${page + 1}/${totalPages}`
         )
         .setFooter({
@@ -181,13 +202,17 @@ function createCategoryEmbed(category, characters, page) {
 }
 
 // =====================================
-// MENU CHỌN NHÂN VẬT + PHÂN TRANG
+// MENU NHÂN VẬT + PHÂN TRANG
 // =====================================
 
 function createCharacterComponents(category, characters, page) {
-    const totalPages = Math.ceil(characters.length / PAGE_SIZE);
+    const totalPages = Math.max(
+        1,
+        Math.ceil(characters.length / PAGE_SIZE)
+    );
 
     const start = page * PAGE_SIZE;
+
     const pageCharacters = characters.slice(
         start,
         start + PAGE_SIZE
@@ -205,9 +230,9 @@ function createCharacterComponents(category, characters, page) {
             .setMaxValues(1)
             .addOptions(
                 pageCharacters.map(character => ({
-                    label: character.name.slice(0, 100),
-                    value: character.id,
-                    description: (
+                    label: String(character.name || 'Nhân vật').slice(0, 100),
+                    value: String(character.id).slice(0, 100),
+                    description: String(
                         character.description || 'Nhân vật TYN'
                     ).slice(0, 100),
                     emoji: '💗'
@@ -219,9 +244,7 @@ function createCharacterComponents(category, characters, page) {
         );
     }
 
-    const buttons = new ActionRowBuilder();
-
-    buttons.addComponents(
+    const buttons = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId('tyn_back_category')
             .setLabel('Danh mục')
@@ -238,7 +261,7 @@ function createCharacterComponents(category, characters, page) {
                 .setLabel('Trang trước')
                 .setEmoji('◀️')
                 .setStyle(ButtonStyle.Primary)
-                .setDisabled(page === 0),
+                .setDisabled(page <= 0),
 
             new ButtonBuilder()
                 .setCustomId(
@@ -261,59 +284,204 @@ function createCharacterComponents(category, characters, page) {
 // =====================================
 
 function createCharacterEmbed(character) {
+    const description =
+        '╭─────── ⋆⋅☆⋅⋆ ───────╮\n' +
+        '୨୧ **ĂM CHÃ ĐANG ĐỢI BÀ CHÃ** ୨୧\n' +
+        '╰─────── ⋆⋅☆⋅⋆ ───────╯\n\n' +
+        'Gió đưa cành trúc la đà,\n' +
+        'Mời người lữ khách ghé qua cửa này.\n' +
+        'Kịch hay chưa mở màn ngay,\n' +
+        'Thì xin hãy tạm dừng tay chút nào.\n\n' +
+        'Điền sơ cái phiếu làm giàu,\n' +
+        'Chọn ngay nhân vật đẹp màu mộng mơ.\n' +
+        'Kẻo vào đứng ngẩn đứng ngơ,\n' +
+        'Chẳng biết mình là phản diện hay thơ của người!\n\n' +
+        '✧ **MỜI CỤC DÀNG CHỐT ĐƠN ĂM CHÃ NÀY**\n' +
+        '↳ Nhấn nút bên dưới để mở phiếu đăng ký.\n\n' +
+        '━━━━━━━━━━━━━━━━━━━━\n\n' +
+        '♡ Chúc bạn một chuyến phiêu lưu không bị "quay xe" và có thật nhiều kỷ niệm đáng nhớ!';
+
     return new EmbedBuilder()
         .setColor(COLOR)
         .setTitle(`💗 ${character.name}`)
         .setDescription(
-            `୨୧ DANH MỤC: **${character.category}**\n\n` +
-            `${character.description || 'Chưa có mô tả nhân vật.'}`
+            `୨୧ DANH MỤC: **${character.category || 'Khác'}**\n\n` +
+            `${character.description || 'Chưa có mô tả nhân vật.'}\n\n` +
+            description
         )
         .setFooter({
             text: 'TYN Character Database'
         });
 }
+// =====================================
+// ĐĂNG KÝ SLASH COMMAND
+// =====================================
+
+const commands = [
+    new SlashCommandBuilder()
+        .setName('ping')
+        .setDescription('Kiểm tra trạng thái bot TYN'),
+
+    new SlashCommandBuilder()
+        .setName('setup-panel')
+        .setDescription('Tạo bảng thực đơn nhân vật TYN'),
+
+    new SlashCommandBuilder()
+        .setName('themnhanvat')
+        .setDescription('Thêm nhân vật vào database TYN')
+        .addStringOption(option =>
+            option.setName('ten')
+                .setDescription('Tên nhân vật')
+                .setRequired(true)
+        )
+        .addStringOption(option =>
+            option.setName('danh_muc')
+                .setDescription('Danh mục nhân vật')
+                .setRequired(true)
+                .addChoices(
+                    ...CATEGORIES.map(c => ({
+                        name: c,
+                        value: c
+                    }))
+                )
+        )
+        .addStringOption(option =>
+            option.setName('link')
+                .setDescription('Link phiếu đăng ký nhân vật')
+                .setRequired(true)
+        )
+        .addStringOption(option =>
+            option.setName('mo_ta')
+                .setDescription('Mô tả nhân vật')
+                .setRequired(false)
+        ),
+
+    new SlashCommandBuilder()
+        .setName('danhsachnhanvat')
+        .setDescription('Xem danh sách nhân vật TYN')
+        .addStringOption(option =>
+            option.setName('danh_muc')
+                .setDescription('Lọc theo danh mục')
+                .setRequired(false)
+                .addChoices(
+                    ...CATEGORIES.map(c => ({
+                        name: c,
+                        value: c
+                    }))
+                )
+        ),
+
+    new SlashCommandBuilder()
+        .setName('suanhanvat')
+        .setDescription('Chỉnh sửa thông tin nhân vật')
+        .addStringOption(option =>
+            option.setName('ten')
+                .setDescription('Tên nhân vật hiện tại')
+                .setRequired(true)
+        )
+        .addStringOption(option =>
+            option.setName('ten_moi')
+                .setDescription('Tên mới')
+                .setRequired(false)
+        )
+        .addStringOption(option =>
+            option.setName('danh_muc')
+                .setDescription('Danh mục mới')
+                .setRequired(false)
+                .addChoices(
+                    ...CATEGORIES.map(c => ({
+                        name: c,
+                        value: c
+                    }))
+                )
+        )
+        .addStringOption(option =>
+            option.setName('link')
+                .setDescription('Link mới')
+                .setRequired(false)
+        )
+        .addStringOption(option =>
+            option.setName('mo_ta')
+                .setDescription('Mô tả mới')
+                .setRequired(false)
+        ),
+
+    new SlashCommandBuilder()
+        .setName('xoanhanvat')
+        .setDescription('Xóa nhân vật khỏi database')
+        .addStringOption(option =>
+            option.setName('ten')
+                .setDescription('Tên nhân vật cần xóa')
+                .setRequired(true)
+        )
+].map(command => command.toJSON());
 
 // =====================================
-// BOT ONLINE
+// ĐĂNG KÝ COMMAND KHI BOT ONLINE
 // =====================================
 
-function isAdmin(interaction) {
-    return interaction.memberPermissions?.has('Administrator') ?? false;
-}
-
-client.once(Events.ClientReady, readyClient => {
+client.once(Events.ClientReady, async readyClient => {
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━');
     console.log('💗 BOT TYN ĐÃ ONLINE');
     console.log(`Tên bot: ${readyClient.user.tag}`);
     console.log(`Bot ID: ${readyClient.user.id}`);
     console.log(`Số nhân vật: ${readCharacters().length}`);
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━');
+
+    const rest = new REST({ version: '10' })
+        .setToken(process.env.DISCORD_TOKEN);
+
+    try {
+        const clientId = process.env.DISCORD_CLIENT_ID;
+        const guildId = process.env.GUILD_ID;
+
+        if (!clientId) {
+            console.error('❌ Thiếu DISCORD_CLIENT_ID');
+            return;
+        }
+
+        if (guildId) {
+            await rest.put(
+                Routes.applicationGuildCommands(clientId, guildId),
+                { body: commands }
+            );
+
+            console.log('💗 Đã cập nhật Slash Commands cho server!');
+        } else {
+            await rest.put(
+                Routes.applicationCommands(clientId),
+                { body: commands }
+            );
+
+            console.log('💗 Đã cập nhật Global Slash Commands!');
+        }
+    } catch (error) {
+        console.error('❌ Lỗi đăng ký Slash Commands:', error);
+    }
 });
 
 // =====================================
-// TẤT CẢ INTERACTIONS
+// INTERACTION HANDLER
 // =====================================
 
 client.on(Events.InteractionCreate, async interaction => {
     try {
 
-        // ---------------------------------
-        // SLASH COMMAND
-        // ---------------------------------
+        // =================================
+        // SLASH COMMANDS
+        // =================================
 
         if (interaction.isChatInputCommand()) {
             const command = interaction.commandName;
 
-            // PING
             if (command === 'ping') {
                 await interaction.reply({
                     content: '💗 Bot TYN đang hoạt động bình thường!',
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
                 return;
             }
 
-            // KIỂM TRA QUYỀN ADMIN
             const adminCommands = [
                 'setup-panel',
                 'themnhanvat',
@@ -327,12 +495,13 @@ client.on(Events.InteractionCreate, async interaction => {
             ) {
                 await interaction.reply({
                     content: '🔒 Bạn không có quyền quản trị TYN!',
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
                 return;
             }
 
             // SETUP PANEL
+
             if (command === 'setup-panel') {
                 await interaction.reply({
                     content: '💗 Bảng thực đơn TYN đã được tạo!',
@@ -343,28 +512,45 @@ client.on(Events.InteractionCreate, async interaction => {
             }
 
             // THÊM NHÂN VẬT
+
             if (command === 'themnhanvat') {
-                const name = interaction.options.getString('ten');
-                const category = interaction.options.getString('danh_muc');
-                const link = interaction.options.getString('link');
+                const name = interaction.options
+                    .getString('ten')
+                    .trim();
+
+                const category = interaction.options
+                    .getString('danh_muc');
+
+                const link = interaction.options
+                    .getString('link')
+                    .trim();
+
                 const description =
                     interaction.options.getString('mo_ta') ||
                     'Chưa có mô tả.';
 
+                if (!isValidHttpUrl(link)) {
+                    await interaction.reply({
+                        content: '❌ Link không hợp lệ!',
+                        flags: MessageFlags.Ephemeral
+                    });
+                    return;
+                }
+
                 const characters = readCharacters();
 
                 if (characters.some(c =>
-                    c.name.toLowerCase() === name.toLowerCase()
+                    String(c.name).toLowerCase() === name.toLowerCase()
                 )) {
                     await interaction.reply({
                         content: '⚠️ Nhân vật này đã tồn tại!',
-                        ephemeral: true
+                        flags: MessageFlags.Ephemeral
                     });
                     return;
                 }
 
                 characters.push({
-                    id: Date.now().toString(),
+                    id: makeCharacterId(),
                     name,
                     category,
                     link,
@@ -377,16 +563,18 @@ client.on(Events.InteractionCreate, async interaction => {
 
                 await interaction.reply({
                     content: `💗 Đã thêm **${name}** vào danh sách TYN!`,
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
                 return;
             }
 
             // DANH SÁCH NHÂN VẬT
+
             if (command === 'danhsachnhanvat') {
                 const characters = readCharacters();
-                const category =
-                    interaction.options.getString('danh_muc');
+
+                const category = interaction.options
+                    .getString('danh_muc');
 
                 const filtered = category
                     ? characters.filter(c => c.category === category)
@@ -395,7 +583,7 @@ client.on(Events.InteractionCreate, async interaction => {
                 if (filtered.length === 0) {
                     await interaction.reply({
                         content: '🌸 Chưa có nhân vật nào trong danh mục này.',
-                        ephemeral: true
+                        flags: MessageFlags.Ephemeral
                     });
                     return;
                 }
@@ -419,31 +607,40 @@ client.on(Events.InteractionCreate, async interaction => {
 
                 await interaction.reply({
                     embeds: [embed],
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
                 return;
             }
 
             // SỬA NHÂN VẬT
+
             if (command === 'suanhanvat') {
-                const name = interaction.options.getString('ten');
-                const newName = interaction.options.getString('ten_moi');
-                const newCategory =
-                    interaction.options.getString('danh_muc');
-                const newLink = interaction.options.getString('link');
-                const newDescription =
-                    interaction.options.getString('mo_ta');
+                const name = interaction.options
+                    .getString('ten')
+                    .trim();
+
+                const newName = interaction.options
+                    .getString('ten_moi');
+
+                const newCategory = interaction.options
+                    .getString('danh_muc');
+
+                const newLink = interaction.options
+                    .getString('link');
+
+                const newDescription = interaction.options
+                    .getString('mo_ta');
 
                 const characters = readCharacters();
 
                 const character = characters.find(c =>
-                    c.name.toLowerCase() === name.toLowerCase()
+                    String(c.name).toLowerCase() === name.toLowerCase()
                 );
 
                 if (!character) {
                     await interaction.reply({
                         content: `❌ Không tìm thấy **${name}**.`,
-                        ephemeral: true
+                        flags: MessageFlags.Ephemeral
                     });
                     return;
                 }
@@ -451,23 +648,37 @@ client.on(Events.InteractionCreate, async interaction => {
                 if (newName) {
                     const duplicate = characters.some(c =>
                         c.id !== character.id &&
-                        c.name.toLowerCase() === newName.toLowerCase()
+                        String(c.name).toLowerCase() === newName.toLowerCase()
                     );
 
                     if (duplicate) {
                         await interaction.reply({
                             content: '⚠️ Tên mới đã tồn tại!',
-                            ephemeral: true
+                            flags: MessageFlags.Ephemeral
                         });
                         return;
                     }
 
-                    character.name = newName;
+                    character.name = newName.trim();
                 }
 
-                if (newCategory) character.category = newCategory;
-                if (newLink) character.link = newLink;
-                if (newDescription) {
+                if (newCategory) {
+                    character.category = newCategory;
+                }
+
+                if (newLink) {
+                    if (!isValidHttpUrl(newLink)) {
+                        await interaction.reply({
+                            content: '❌ Link mới không hợp lệ!',
+                            flags: MessageFlags.Ephemeral
+                        });
+                        return;
+                    }
+
+                    character.link = newLink;
+                }
+
+                if (newDescription !== null) {
                     character.description = newDescription;
                 }
 
@@ -475,243 +686,245 @@ client.on(Events.InteractionCreate, async interaction => {
 
                 await interaction.reply({
                     content: `💗 Đã cập nhật nhân vật **${character.name}**!`,
-                    ephemeral: true
+                    flags: MessageFlags.Ephemeral
                 });
                 return;
             }
-// =====================================
-// XÓA NHÂN VẬT - TẠO XÁC NHẬN
-// =====================================
-if (command === 'xoanhanvat') {
-    const name = interaction.options.getString('ten')?.trim();
 
-    const characters = readCharacters();
+            // XÓA NHÂN VẬT
 
-    const character = characters.find(c =>
-        String(c.name || '').trim().toLowerCase() ===
-        name.toLowerCase()
-    );
+            if (command === 'xoanhanvat') {
+                const name = interaction.options
+                    .getString('ten')
+                    .trim();
 
-    if (!character) {
-        await interaction.reply({
-            content: `❌ Không tìm thấy nhân vật **${name}**.`,
-            ephemeral: true
-        });
-        return;
-    }
+                const characters = readCharacters();
 
-    const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-            .setCustomId(`confirm_delete_${character.id}`)
-            .setLabel('Xác nhận xóa')
-            .setStyle(ButtonStyle.Danger),
+                const character = characters.find(c =>
+                    String(c.name).trim().toLowerCase() === name.toLowerCase()
+                );
 
-        new ButtonBuilder()
-            .setCustomId(`cancel_delete_${character.id}`)
-            .setLabel('Hủy')
-            .setStyle(ButtonStyle.Secondary)
-    );
+                if (!character) {
+                    await interaction.reply({
+                        content: `❌ Không tìm thấy **${name}**.`,
+                        flags: MessageFlags.Ephemeral
+                    });
+                    return;
+                }
 
-    await interaction.reply({
-        content:
-            `⚠️ Bạn có chắc chắn muốn xóa **${character.name}** không?\n` +
-            `ID: \`${character.id}\`\n` +
-            `Thao tác này chỉ xóa nhân vật được chọn.`,
-        components: [row],
-        ephemeral: true
-    });
+                const row = new ActionRowBuilder().addComponents(
+                    new ButtonBuilder()
+                        .setCustomId(`confirm_delete_${character.id}`)
+                        .setLabel('Xác nhận xóa')
+                        .setStyle(ButtonStyle.Danger),
 
-    return;
-}
+                    new ButtonBuilder()
+                        .setCustomId(`cancel_delete_${character.id}`)
+                        .setLabel('Hủy')
+                        .setStyle(ButtonStyle.Secondary)
+                );
 
-        // ---------------------------------
+                await interaction.reply({
+                    content:
+                        `⚠️ Bạn có chắc chắn muốn xóa **${character.name}** không?\n` +
+                        `ID: \`${character.id}\`\n` +
+                        'Thao tác này chỉ xóa nhân vật được chọn.',
+                    components: [row],
+                    flags: MessageFlags.Ephemeral
+                });
+
+                return;
+            }
+        }
+
+        // =================================
         // CHỌN DANH MỤC
-        // ---------------------------------
+        // =================================
 
-        
-// ---------------------------------
-// CHỌN DANH MỤC - MENU RIÊNG TƯ
-// ---------------------------------
+        if (
+            interaction.isStringSelectMenu() &&
+            interaction.customId === 'tyn_category'
+        ) {
+            await interaction.deferReply({
+                flags: MessageFlags.Ephemeral
+            });
 
-if (
-    interaction.isStringSelectMenu() &&
-    interaction.customId === 'tyn_category'
-) {
-    const category = interaction.values[0];
+            const category = interaction.values[0];
 
-    const characters = readCharacters().filter(
-        c => c.category === category
-    );
+            const characters = readCharacters().filter(
+                c => c.category === category
+            );
 
-    const embed = createCategoryEmbed(
-        category,
-        characters,
-        0
-    );
+            await interaction.editReply({
+                embeds: [
+                    createCategoryEmbed(category, characters, 0)
+                ],
+                components: createCharacterComponents(
+                    category,
+                    characters,
+                    0
+                )
+            });
 
-    const components = createCharacterComponents(
-        category,
-        characters,
-        0
-    );
+            return;
+        }
 
-    await interaction.reply({
-        embeds: [embed],
-        components,
-        ephemeral: true
-    });
-
-    return;
-}
-
-        // ---------------------------------
+        // =================================
         // CHỌN NHÂN VẬT
-        // ---------------------------------
+        // =================================
 
         if (
             interaction.isStringSelectMenu() &&
             interaction.customId.startsWith('tyn_character|')
         ) {
+            await interaction.deferUpdate();
+
             const characterId = interaction.values[0];
+
             const character = readCharacters().find(
-                c => c.id === characterId
+                c => String(c.id) === String(characterId)
             );
 
             if (!character) {
-                await interaction.reply({
+                await interaction.editReply({
                     content: '❌ Nhân vật không còn tồn tại!',
-                    ephemeral: true
+                    embeds: [],
+                    components: []
                 });
                 return;
             }
 
-            const embed = createCharacterEmbed(character);
-
             const rows = [];
 
-            try {
-                const url = new URL(character.link);
-
-                if (
-                    url.protocol === 'https:' ||
-                    url.protocol === 'http:'
-                ) {
-                    rows.push(
-                        new ActionRowBuilder().addComponents(
-                            new ButtonBuilder()
-                                .setLabel('MỞ PHIẾU MUKBANG ĂM CHÃ HƠM')
-                                .setStyle(ButtonStyle.Link)
-                                .setURL(character.link)
-                                .setEmoji('💗')
-                        )
-                    );
-                }
-            } catch {
-                // Link không hợp lệ thì chỉ hiện embed
+            if (isValidHttpUrl(character.link)) {
+                rows.push(
+                    new ActionRowBuilder().addComponents(
+                        new ButtonBuilder()
+                            .setLabel('MỞ PHIẾU ĐĂNG KÝ NHÂN VẬT')
+                            .setStyle(ButtonStyle.Link)
+                            .setURL(character.link)
+                            .setEmoji('💗')
+                    )
+                );
             }
-            await interaction.reply({
-                content:
-                    `╭─────── ⋆⋅☆⋅⋆ ───────╮\n` +
-                    `୨୧ **ĂM CHÃ ĐANG ĐỢI BÀ CHÃ** ୨୧\n` +
-                    `╰─────── ⋆⋅☆⋅⋆ ───────╯\n\n` +
 
-                    `Gió đưa cành trúc la đà,\n` +
-                    `Mời nàng ghé lại nhà ta một phen.\n` +
-                    `Mỹ nam đã đứng chờ bên,\n` +
-                    `Chỉ mong nàng đến gọi tên một người.\n\n` +
-
-                    `Phiếu đăng ký đã sẵn rồi,\n` +
-                    `Nàng mau điền nhé, đừng ngồi ngắm suông.\n` +
-                    `Kẻo mai duyên lỡ giữa đường,\n` +
-                    `Chồng người ta rước, nàng buồn ai nghe?\n\n` +
-
-                    `✧ **MỜI NÀNG CHỐT ĐƠN ĐỊNH MỆNH**\n` +
-                    `↳ *Một cú nhấp, một lần nhập cuộc!*\n\n` +
-
-                    `━━━━━━━━━━━━━━━━━━━━\n\n` +
-                    `♡ Chúc nàng nhập vai vui vẻ, gặp đúng chân ái, né xa những cú plot twist không báo trước!`,
-
-                components: rows,
-                ephemeral: true
+            await interaction.editReply({
+                embeds: [createCharacterEmbed(character)],
+                components: rows
             });
 
             return;
+        }
+
+        // =================================
+        // BUTTONS
+        // =================================
+
+        if (interaction.isButton()) {
+            const id = interaction.customId;
+
+            // HỦY XÓA
+
+            if (id.startsWith('cancel_delete_')) {
+                if (!isAdmin(interaction)) {
+                    await interaction.reply({
+                        content: '🔒 Bạn không có quyền!',
+                        flags: MessageFlags.Ephemeral
+                    });
+                    return;
+                }
+
+                await interaction.update({
+                    content: '💗 Đã hủy thao tác xóa nhân vật.',
+                    components: []
+                });
+
                 return;
             }
 
-            // =====================================
-// XÁC NHẬN XÓA NHÂN VẬT
-// =====================================
-if (id.startsWith('confirm_delete_')) {
-    if (!isAdmin(interaction)) {
-        await interaction.reply({
-            content: '🔒 Bạn không có quyền!',
-            ephemeral: true
-        });
-        return;
-    }
+            // XÁC NHẬN XÓA
 
-    const characterId = id.slice('confirm_delete_'.length);
+            if (id.startsWith('confirm_delete_')) {
+                if (!isAdmin(interaction)) {
+                    await interaction.reply({
+                        content: '🔒 Bạn không có quyền!',
+                        flags: MessageFlags.Ephemeral
+                    });
+                    return;
+                }
 
-    const characters = readCharacters();
+                const characterId = id.slice(
+                    'confirm_delete_'.length
+                );
 
-    const index = characters.findIndex(
-        c => String(c.id) === String(characterId)
-    );
+                const characters = readCharacters();
 
-    if (index === -1) {
-        await interaction.update({
-            content: '❌ Không tìm thấy nhân vật cần xóa. Dữ liệu chưa bị thay đổi.',
-            components: []
-        });
-        return;
-    }
+                const index = characters.findIndex(
+                    c => String(c.id) === String(characterId)
+                );
 
-    // Chỉ xóa đúng nhân vật có ID được xác nhận
-    const deleted = characters[index];
-    const updatedCharacters = characters.filter(
-        c => String(c.id) !== String(characterId)
-    );
+                if (index === -1) {
+                    await interaction.update({
+                        content: '❌ Không tìm thấy nhân vật cần xóa.',
+                        components: []
+                    });
+                    return;
+                }
 
-    try {
-        saveCharacters(updatedCharacters);
+                const deleted = characters[index];
 
-        await interaction.update({
-            content: `🗑️ Đã xóa **${deleted.name}** khỏi dữ liệu TYN!`,
-            components: []
-        });
+                const updatedCharacters = characters.filter(
+                    c => String(c.id) !== String(characterId)
+                );
 
-        console.log(`Đã xóa nhân vật: ${deleted.name} | ID: ${characterId}`);
-    } catch (error) {
-        console.error('Lỗi khi xóa nhân vật:', error);
+                try {
+                    saveCharacters(updatedCharacters);
 
-        await interaction.update({
-            content: '❌ Không thể lưu dữ liệu sau khi xóa. Vui lòng kiểm tra Logs.',
-            components: []
-        });
-    }
+                    await interaction.update({
+                        content: `🗑️ Đã xóa **${deleted.name}** khỏi dữ liệu TYN!`,
+                        components: []
+                    });
 
-    return;
-}
+                    console.log(
+                        `Đã xóa nhân vật: ${deleted.name} | ID: ${characterId}`
+                    );
+
+                } catch (error) {
+                    console.error('Lỗi khi xóa:', error);
+
+                    await interaction.update({
+                        content: '❌ Không thể lưu dữ liệu sau khi xóa.',
+                        components: []
+                    });
+                }
+
+                return;
+            }
 
             // QUAY LẠI DANH MỤC
+
             if (id === 'tyn_back_category') {
                 await interaction.update({
                     embeds: [createMainEmbed()],
                     components: [createCategoryMenu()]
                 });
+
                 return;
             }
 
             // PHÂN TRANG
+
             if (
                 id.startsWith('tyn_prev|') ||
                 id.startsWith('tyn_next|')
             ) {
+                await interaction.deferUpdate();
+
                 const [action, encodedCategory, currentPage] =
                     id.split('|');
 
                 const category = decodeURIComponent(encodedCategory);
+
                 const page = Number(currentPage);
 
                 const characters = readCharacters().filter(
@@ -727,7 +940,7 @@ if (id.startsWith('confirm_delete_')) {
                     ? Math.min(page + 1, totalPages - 1)
                     : Math.max(page - 1, 0);
 
-                await interaction.update({
+                await interaction.editReply({
                     embeds: [
                         createCategoryEmbed(
                             category,
@@ -776,16 +989,21 @@ process.on('unhandledRejection', error => {
     console.error('❌ Unhandled Rejection:', error);
 });
 
+process.on('uncaughtException', error => {
+    console.error('❌ Uncaught Exception:', error);
+});
+
 // =====================================
 // LOGIN
 // =====================================
 
 if (!process.env.DISCORD_TOKEN) {
-    console.error('❌ Không tìm thấy DISCORD_TOKEN trong .env');
+    console.error('❌ Không tìm thấy DISCORD_TOKEN!');
     process.exit(1);
 }
 
 client.login(process.env.DISCORD_TOKEN)
     .catch(error => {
         console.error('❌ Không thể đăng nhập bot:', error);
+        process.exit(1);
     });
