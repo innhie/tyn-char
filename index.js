@@ -751,7 +751,7 @@ if (id.startsWith('confirm_delete_')) {
 
         const errorReply = {
             content: '❌ Có lỗi xảy ra khi xử lý thao tác!',
-            ephemeral: true
+            flags: MessageFlags.Ephemeral
         };
 
         if (interaction.isRepliable()) {
