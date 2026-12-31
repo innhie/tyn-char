@@ -34,8 +34,9 @@ const CATEGORIES = [
 
 const MENU_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-12-30-417e5c64-2eb9-4b0a-bfc4-93ec6dec782c.gif';
 
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = '/tmp/tyn-data';
 const DATA_FILE = path.join(DATA_DIR, 'characters.json');
+const SOURCE_FILE = path.join(__dirname, 'data', 'characters.json');
 
 const COLOR = '#FF7FA7';
 const PAGE_SIZE = 25;
@@ -52,16 +53,24 @@ const client = new Client({
 // DATABASE
 // =====================================
 
+// =====================================
+// DATABASE
+// =====================================
+
 if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 
 if (!fs.existsSync(DATA_FILE)) {
-    fs.writeFileSync(
-        DATA_FILE,
-        JSON.stringify({ characters: [] }, null, 2),
-        'utf8'
-    );
+    if (fs.existsSync(SOURCE_FILE)) {
+        fs.copyFileSync(SOURCE_FILE, DATA_FILE);
+    } else {
+        fs.writeFileSync(
+            DATA_FILE,
+            JSON.stringify({ characters: [] }, null, 2),
+            'utf8'
+        );
+    }
 }
 
 function readCharacters() {
@@ -73,7 +82,6 @@ function readCharacters() {
         return Array.isArray(data.characters)
             ? data.characters
             : [];
-
     } catch (error) {
         console.error('❌ Lỗi đọc database:', error);
         return [];
@@ -85,12 +93,6 @@ function saveCharacters(characters) {
         DATA_FILE,
         JSON.stringify({ characters }, null, 2),
         'utf8'
-    );
-}
-
-function isAdmin(interaction) {
-    return interaction.memberPermissions?.has(
-        PermissionFlagsBits.Administrator
     );
 }
 
