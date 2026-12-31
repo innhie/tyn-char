@@ -277,6 +277,10 @@ function createCharacterEmbed(character) {
 // BOT ONLINE
 // =====================================
 
+function isAdmin(interaction) {
+    return interaction.memberPermissions?.has('Administrator') ?? false;
+}
+
 client.once(Events.ClientReady, readyClient => {
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━');
     console.log('💗 BOT TYN ĐÃ ONLINE');
