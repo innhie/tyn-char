@@ -479,45 +479,50 @@ client.on(Events.InteractionCreate, async interaction => {
                 });
                 return;
             }
+// =====================================
+// XÓA NHÂN VẬT - TẠO XÁC NHẬN
+// =====================================
+if (command === 'xoanhanvat') {
+    const name = interaction.options.getString('ten')?.trim();
 
-            // XÓA NHÂN VẬT - TẠO XÁC NHẬN
-            if (command === 'xoanhanvat') {
-                const name = interaction.options.getString('ten');
-                const characters = readCharacters();
+    const characters = readCharacters();
 
-                const character = characters.find(c =>
-                    c.name.toLowerCase() === name.toLowerCase()
-                );
+    const character = characters.find(c =>
+        String(c.name || '').trim().toLowerCase() ===
+        name.toLowerCase()
+    );
 
-                if (!character) {
-                    await interaction.reply({
-                        content: `❌ Không tìm thấy **${name}**.`,
-                        ephemeral: true
-                    });
-                    return;
-                }
+    if (!character) {
+        await interaction.reply({
+            content: `❌ Không tìm thấy nhân vật **${name}**.`,
+            ephemeral: true
+        });
+        return;
+    }
 
-                const row = new ActionRowBuilder().addComponents(
-                    new ButtonBuilder()
-                        .setCustomId(`confirm_delete_${character.id}`)
-                        .setLabel('Xác nhận xóa')
-                        .setStyle(ButtonStyle.Danger),
+    const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId(`confirm_delete_${character.id}`)
+            .setLabel('Xác nhận xóa')
+            .setStyle(ButtonStyle.Danger),
 
-                    new ButtonBuilder()
-                        .setCustomId(`cancel_delete_${character.id}`)
-                        .setLabel('Hủy')
-                        .setStyle(ButtonStyle.Secondary)
-                );
+        new ButtonBuilder()
+            .setCustomId(`cancel_delete_${character.id}`)
+            .setLabel('Hủy')
+            .setStyle(ButtonStyle.Secondary)
+    );
 
-                await interaction.reply({
-                    content:
-                        `⚠️ Bạn có chắc chắn muốn xóa **${character.name}** không?`,
-                    components: [row],
-                    ephemeral: true
-                });
-                return;
-            }
-        }
+    await interaction.reply({
+        content:
+            `⚠️ Bạn có chắc chắn muốn xóa **${character.name}** không?\n` +
+            `ID: \`${character.id}\`\n` +
+            `Thao tác này chỉ xóa nhân vật được chọn.`,
+        components: [row],
+        ephemeral: true
+    });
+
+    return;
+}
 
         // ---------------------------------
         // CHỌN DANH MỤC
@@ -594,7 +599,7 @@ if (
                     rows.push(
                         new ActionRowBuilder().addComponents(
                             new ButtonBuilder()
-                                .setLabel('Mở nhân vật')
+                                .setLabel('MỞ PHIẾU MUKBANG ĂM CHÃ HƠM')
                                 .setStyle(ButtonStyle.Link)
                                 .setURL(character.link)
                                 .setEmoji('💗')
@@ -604,82 +609,90 @@ if (
             } catch {
                 // Link không hợp lệ thì chỉ hiện embed
             }
-
             await interaction.reply({
-                embeds: [embed],
+                content:
+                    `╭─────── ⋆⋅☆⋅⋆ ───────╮\n` +
+                    `୨୧ **ĂM CHÃ ĐANG ĐỢI BÀ CHÃ** ୨୧\n` +
+                    `╰─────── ⋆⋅☆⋅⋆ ───────╯\n\n` +
+
+                    `Gió đưa cành trúc la đà,\n` +
+                    `Mời nàng ghé lại nhà ta một phen.\n` +
+                    `Mỹ nam đã đứng chờ bên,\n` +
+                    `Chỉ mong nàng đến gọi tên một người.\n\n` +
+
+                    `Phiếu đăng ký đã sẵn rồi,\n` +
+                    `Nàng mau điền nhé, đừng ngồi ngắm suông.\n` +
+                    `Kẻo mai duyên lỡ giữa đường,\n` +
+                    `Chồng người ta rước, nàng buồn ai nghe?\n\n` +
+
+                    `✧ **MỜI NÀNG CHỐT ĐƠN ĐỊNH MỆNH**\n` +
+                    `↳ *Một cú nhấp, một lần nhập cuộc!*\n\n` +
+
+                    `━━━━━━━━━━━━━━━━━━━━\n\n` +
+                    `♡ Chúc nàng nhập vai vui vẻ, gặp đúng chân ái, né xa những cú plot twist không báo trước!`,
+
                 components: rows,
                 ephemeral: true
             });
 
             return;
-        }
-
-        // ---------------------------------
-        // BUTTONS
-        // ---------------------------------
-
-        if (interaction.isButton()) {
-            const id = interaction.customId;
-
-            // HỦY XÓA
-            if (id.startsWith('cancel_delete_')) {
-                if (!isAdmin(interaction)) {
-                    await interaction.reply({
-                        content: '🔒 Bạn không có quyền!',
-                        ephemeral: true
-                    });
-                    return;
-                }
-
-                await interaction.update({
-                    content: '💗 Đã hủy thao tác xóa nhân vật.',
-                    components: []
-                });
                 return;
             }
 
-            // XÁC NHẬN XÓA
-            if (id.startsWith('confirm_delete_')) {
-                if (!isAdmin(interaction)) {
-                    await interaction.reply({
-                        content: '🔒 Bạn không có quyền!',
-                        ephemeral: true
-                    });
-                    return;
-                }
+            // =====================================
+// XÁC NHẬN XÓA NHÂN VẬT
+// =====================================
+if (id.startsWith('confirm_delete_')) {
+    if (!isAdmin(interaction)) {
+        await interaction.reply({
+            content: '🔒 Bạn không có quyền!',
+            ephemeral: true
+        });
+        return;
+    }
 
-                const characterId = id.replace(
-                    'confirm_delete_',
-                    ''
-                );
+    const characterId = id.slice('confirm_delete_'.length);
 
-                const characters = readCharacters();
+    const characters = readCharacters();
 
-                const index = characters.findIndex(
-                    c => c.id === characterId
-                );
+    const index = characters.findIndex(
+        c => String(c.id) === String(characterId)
+    );
 
-                if (index === -1) {
-                    await interaction.update({
-                        content: '❌ Nhân vật không còn tồn tại.',
-                        components: []
-                    });
-                    return;
-                }
+    if (index === -1) {
+        await interaction.update({
+            content: '❌ Không tìm thấy nhân vật cần xóa. Dữ liệu chưa bị thay đổi.',
+            components: []
+        });
+        return;
+    }
 
-                const deleted = characters[index];
+    // Chỉ xóa đúng nhân vật có ID được xác nhận
+    const deleted = characters[index];
+    const updatedCharacters = characters.filter(
+        c => String(c.id) !== String(characterId)
+    );
 
-                characters.splice(index, 1);
-                saveCharacters(characters);
+    try {
+        saveCharacters(updatedCharacters);
 
-                await interaction.update({
-                    content:
-                        `🗑️ Đã xóa **${deleted.name}** khỏi dữ liệu TYN!`,
-                    components: []
-                });
+        await interaction.update({
+            content: `🗑️ Đã xóa **${deleted.name}** khỏi dữ liệu TYN!`,
+            components: []
+        });
 
-                return;
-            }
+        console.log(`Đã xóa nhân vật: ${deleted.name} | ID: ${characterId}`);
+    } catch (error) {
+        console.error('Lỗi khi xóa nhân vật:', error);
+
+        await interaction.update({
+            content: '❌ Không thể lưu dữ liệu sau khi xóa. Vui lòng kiểm tra Logs.',
+            components: []
+        });
+    }
+
+    return;
+}
 
             // QUAY LẠI DANH MỤC
             if (id === 'tyn_back_category') {
